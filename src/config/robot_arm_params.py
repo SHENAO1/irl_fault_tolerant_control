@@ -82,3 +82,76 @@ PID = {
     'Ki': 5.0,
     'Kd': 4.0,
 }
+
+
+# ─── 论文 Example 1 机械臂复现参数 ──────────────────────────
+PAPER = {
+    'M': 1.0,                    # 论文中的载荷质量 M
+    'J': 2.0,                    # 转动惯量 J
+    'g': 9.81,
+    'L': 0.5,
+    'D': 2.0,
+    'upsilon': 1e-2 / np.pi,
+    'Q': np.diag([20.0, 20.0]),
+    'Q_aug': np.diag([20.0, 20.0, 0.0, 0.0]),
+    'R': np.array([[5.0]]),
+    'gamma': 0.6,
+    'lambda_adapt': np.array([5.0, 5.0]),
+    'eta': np.array([0.1, 0.1]),
+    'delta_decay': 0.03,
+    'dt': 0.01,
+    't_end': 100.0,
+    'window': 0.05,
+    'estimation_horizon': 20.0,
+    't_fault': 70.0,
+    'fault_alpha': 0.8,
+    'sim_seed': 7,
+    'e0': np.array([3.0, 2.0]),
+    'rls_covariance': 500.0,
+    'rls_forgetting': 0.995,
+    'rls_residual_clip': 5.0,
+    'rls_mix': 0.03,
+    'paper_anchor': 0.08,
+    'adaptive_mix': 0.2,
+    'initial_p_scale': 0.25,
+    'initial_ehat': np.array([1.0, 1.0]),
+    'paper_p1': np.array([
+        [1.2679, 0.6739, 0.4782, 0.7748],
+        [0.6739, 1.4973, 0.3785, 0.7009],
+        [0.4782, 0.3785, 1.0221, 0.8801],
+        [0.7748, 0.7009, 0.8801, 1.9387],
+    ]),
+    'paper_p2': np.array([
+        [1.1637, 0.7877, 1.0533, 0.4806],
+        [0.7877, 1.0511, 0.5300, 0.5800],
+        [1.0533, 0.5300, 1.2400, 0.6593],
+        [0.4806, 0.5800, 0.6593, 1.0312],
+    ]),
+}
+
+
+def paper_x_r(t: float) -> np.ndarray:
+    """论文 Example 1 参考轨迹。"""
+    return np.array([
+        np.exp(-0.1 * t) * np.sin(t),
+        np.exp(-0.1 * t) * np.cos(t),
+    ])
+
+
+def paper_x_r_dot(t: float) -> np.ndarray:
+    """论文 Example 1 参考轨迹导数。"""
+    x_r = paper_x_r(t)
+    return np.array([
+        -0.1 * x_r[0] + x_r[1],
+        -x_r[0] - 0.1 * x_r[1],
+    ])
+
+
+def paper_fault_beta(t: float) -> float:
+    """论文 Example 1 时变偏置故障。"""
+    if t < PAPER['t_fault']:
+        return 0.0
+    return 0.5 + 5.0 * np.cos(t / 10.0 - 1.0) * np.exp(70.0 - t)
+
+
+PAPER['x0'] = PAPER['e0'] + paper_x_r(0.0)

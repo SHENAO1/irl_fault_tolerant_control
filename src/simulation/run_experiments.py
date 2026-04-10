@@ -21,9 +21,36 @@ from ..baselines.lqr_controller import LQRController
 from ..baselines.pid_controller import PIDController
 from .simulator import Simulator, Trajectory
 from ..irl.policy_iteration import PolicyIterationResult
+from .paper_robot_arm import run_paper_robot_arm_experiment
 
 
 def run_robot_arm_experiment(verbose: bool = True):
+    """
+    论文 Example 1：机械臂严格复现路径
+
+    Returns
+    -------
+    dict with keys:
+        't', 'e', 'x', 'xr', 'u', 'p1_history', 'p2_history',
+        'p1_final', 'p2_final', 'seed', 'paper_result'
+    """
+    paper_result = run_paper_robot_arm_experiment(verbose=verbose)
+    return {
+        't': paper_result.t,
+        'e': paper_result.e,
+        'x': paper_result.x,
+        'xr': paper_result.xr,
+        'u': paper_result.u,
+        'p1_history': paper_result.p1_history,
+        'p2_history': paper_result.p2_history,
+        'p1_final': paper_result.p1_final,
+        'p2_final': paper_result.p2_final,
+        'seed': paper_result.seed,
+        'paper_result': paper_result,
+    }
+
+
+def run_robot_arm_experiment_legacy(verbose: bool = True):
     """
     实验1：单连杆机械臂容错跟踪控制
 

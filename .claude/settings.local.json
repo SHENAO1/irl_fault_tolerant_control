@@ -13,7 +13,9 @@
       "Bash(python -m pytest src/tests/test_ts_fuzzy.py src/tests/test_fbf_gradient.py -v)",
       "Bash(python -m pytest src/tests/test_irl_linear.py -v)",
       "Bash(python -m pytest src/tests/ -v)",
-      "Bash(python main.py --exp1)"
+      "Bash(python main.py --exp1)",
+      "Bash(python -c ':*)",
+      "Bash(python main.py --exp2)"
     ]
   }
 }

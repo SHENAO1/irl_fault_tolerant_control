@@ -12,29 +12,53 @@ import matplotlib
 matplotlib.use('Agg')  # 无图形界面时使用
 import matplotlib.pyplot as plt
 import os
-from typing import Dict, Optional, List
+from pathlib import Path
+from matplotlib import font_manager
+from typing import Dict, List, Optional
+from mpl_toolkits.axes_grid1.inset_locator import inset_axes, mark_inset
+from mpl_toolkits.mplot3d import Axes3D  # noqa: F401（3D 绘图注册）
 
 from ..simulation.simulator import Trajectory
 from ..irl.policy_iteration import PolicyIterationResult
+from ..simulation.paper_robot_arm import PaperRobotArmResult
+from ..simulation.paper_f16 import PaperF16Result
 
 # 全局字体设置（支持中文）
-plt.rcParams['font.family'] = 'DejaVu Sans'
+def _configure_font_family() -> None:
+    candidates = [
+        'Microsoft YaHei',
+        'Noto Sans SC',
+        'SimHei',
+        'SimSun',
+        'DejaVu Sans',
+    ]
+    available = {font.name for font in font_manager.fontManager.ttflist}
+    selected = [name for name in candidates if name in available]
+    if 'DejaVu Sans' not in selected:
+        selected.append('DejaVu Sans')
+    plt.rcParams['font.family'] = 'sans-serif'
+    plt.rcParams['font.sans-serif'] = selected
+
+
+_configure_font_family()
 plt.rcParams['axes.unicode_minus'] = False
 plt.rcParams['figure.dpi'] = 150
 
 
-SAVE_DIR = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)),
-    '..', '..', 'results', 'figures'
-)
+DEFAULT_SAVE_DIR = (
+    Path(os.path.dirname(os.path.abspath(__file__)))
+    / '..' / '..' / 'results' / 'figures'
+).resolve()
 
 
-def _savefig(name: str):
-    path = os.path.join(SAVE_DIR, name)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+def _savefig(name: str, output_dir: Optional[Path] = None) -> Path:
+    save_dir = Path(output_dir) if output_dir is not None else DEFAULT_SAVE_DIR
+    path = save_dir / name
+    path.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(path, bbox_inches='tight')
     plt.close()
     print(f"  图表已保存：{path}")
+    return path
 
 
 # ─────────────────────────────────────────────────────────────
@@ -43,7 +67,8 @@ def _savefig(name: str):
 
 def plot_tracking(traj: Trajectory, t_fault: float,
                   state_labels: List[str], title: str,
-                  filename: str):
+                  filename: str,
+                  output_dir: Optional[Path] = None) -> Path:
     """状态跟踪性能图：x(t) vs x_d(t)"""
     n = traj.x.shape[1]
     fig, axes = plt.subplots(n, 1, figsize=(10, 3 * n), sharex=True)
@@ -63,11 +88,12 @@ def plot_tracking(traj: Trajectory, t_fault: float,
     axes[-1].set_xlabel('时间 (s)')
     fig.suptitle(title, fontsize=12)
     plt.tight_layout()
-    _savefig(filename)
+    return _savefig(filename, output_dir=output_dir)
 
 
 def plot_error_norm(trajs: Dict[str, Trajectory], t_fault: float,
-                    title: str, filename: str):
+                    title: str, filename: str,
+                    output_dir: Optional[Path] = None) -> Path:
     """跟踪误差范数 ||e(t)||₂ 对比图"""
     fig, ax = plt.subplots(figsize=(10, 4))
 
@@ -84,18 +110,19 @@ def plot_error_norm(trajs: Dict[str, Trajectory], t_fault: float,
     ax.axvline(x=t_fault, color='orange', linestyle=':', linewidth=1.5,
                label=f'故障时刻 t={t_fault}s')
     ax.set_xlabel('时间 (s)')
-    ax.set_ylabel('跟踪误差范数 ||e(t)||₂')
+    ax.set_ylabel('跟踪误差范数 ||e(t)||_2')
     ax.set_title(title)
     ax.legend()
     ax.grid(True, alpha=0.3)
     ax.set_xlim([list(trajs.values())[0].t[0],
                  list(trajs.values())[0].t[-1]])
     plt.tight_layout()
-    _savefig(filename)
+    return _savefig(filename, output_dir=output_dir)
 
 
 def plot_control_input(traj: Trajectory, t_fault: float,
-                       title: str, filename: str):
+                       title: str, filename: str,
+                       output_dir: Optional[Path] = None) -> Path:
     """控制输入图"""
     m = traj.u_desired.shape[1]
     fig, ax = plt.subplots(figsize=(10, 3))
@@ -109,11 +136,12 @@ def plot_control_input(traj: Trajectory, t_fault: float,
     ax.legend()
     ax.grid(True, alpha=0.3)
     plt.tight_layout()
-    _savefig(filename)
+    return _savefig(filename, output_dir=output_dir)
 
 
 def plot_irl_convergence(result: PolicyIterationResult,
-                         title: str, filename: str):
+                         title: str, filename: str,
+                         output_dir: Optional[Path] = None) -> Path:
     """IRL 收敛曲线：||ΔWc|| vs 迭代次数"""
     iters = [r.iteration for r in result.history]
     deltas = [r.delta_Wc for r in result.history]
@@ -122,12 +150,12 @@ def plot_irl_convergence(result: PolicyIterationResult,
     ax.semilogy(iters, deltas, 'b-o', markersize=4, linewidth=1.5)
     ax.axhline(y=1e-4, color='r', linestyle='--', label='收敛阈值 1e-4')
     ax.set_xlabel('迭代次数')
-    ax.set_ylabel('||Wc_new - Wc_old||₂')
+    ax.set_ylabel('||Wc_new - Wc_old||_2')
     ax.set_title(title)
     ax.legend()
     ax.grid(True, alpha=0.3)
     plt.tight_layout()
-    _savefig(filename)
+    return _savefig(filename, output_dir=output_dir)
 
 
 def plot_comparison_all(
@@ -137,18 +165,20 @@ def plot_comparison_all(
     t_fault: float,
     title_prefix: str,
     filename_prefix: str,
-):
+    output_dir: Optional[Path] = None,
+) -> Path:
     """综合对比图：3种方法的跟踪误差"""
     trajs = {
         'IRL-FTC': trajs_irl,
         'LQR': trajs_lqr,
         'PID': trajs_pid,
     }
-    plot_error_norm(
+    return plot_error_norm(
         trajs=trajs,
         t_fault=t_fault,
         title=f'{title_prefix} - 跟踪误差对比',
         filename=f'{filename_prefix}_error_comparison.png',
+        output_dir=output_dir,
     )
 
 
@@ -162,38 +192,47 @@ def generate_robot_arm_figures(
     traj_pid: Trajectory,
     irl_result: PolicyIterationResult,
     t_fault: float = 5.0,
-):
+    output_dir: Optional[Path] = None,
+) -> List[Path]:
     """生成机械臂实验全套图表"""
     print("\n生成机械臂实验图表...")
 
-    plot_tracking(
+    outputs = [
+        plot_tracking(
         traj_irl, t_fault,
-        state_labels=['θ (rad)', 'θ̇ (rad/s)'],
+        state_labels=[r'$\theta$ (rad)', r'$\dot{\theta}$ (rad/s)'],
         title='单连杆机械臂 - IRL-FTC 跟踪性能',
         filename='robot_arm_tracking_irl.png',
-    )
-    plot_tracking(
+        output_dir=output_dir,
+    ),
+        plot_tracking(
         traj_lqr, t_fault,
-        state_labels=['θ (rad)', 'θ̇ (rad/s)'],
+        state_labels=[r'$\theta$ (rad)', r'$\dot{\theta}$ (rad/s)'],
         title='单连杆机械臂 - LQR 跟踪性能（故障后退化）',
         filename='robot_arm_tracking_lqr.png',
-    )
-    plot_error_norm(
+        output_dir=output_dir,
+    ),
+        plot_error_norm(
         {'IRL-FTC': traj_irl, 'LQR': traj_lqr, 'PID': traj_pid},
         t_fault=t_fault,
         title='单连杆机械臂 - 跟踪误差对比',
         filename='robot_arm_error_comparison.png',
-    )
-    plot_control_input(
+        output_dir=output_dir,
+    ),
+        plot_control_input(
         traj_irl, t_fault,
         title='单连杆机械臂 - IRL-FTC 控制输入',
         filename='robot_arm_control_input.png',
-    )
-    plot_irl_convergence(
+        output_dir=output_dir,
+    ),
+        plot_irl_convergence(
         irl_result,
         title='单连杆机械臂 - IRL 收敛曲线',
         filename='robot_arm_irl_convergence.png',
-    )
+        output_dir=output_dir,
+    ),
+    ]
+    return outputs
 
 
 def generate_f16_figures(
@@ -202,24 +241,234 @@ def generate_f16_figures(
     traj_pid: Trajectory,
     irl_result: PolicyIterationResult,
     t_fault: float = 3.0,
-):
+    output_dir: Optional[Path] = None,
+) -> List[Path]:
     """生成 F-16 实验全套图表"""
     print("\n生成 F-16 实验图表...")
 
-    plot_tracking(
+    outputs = [
+        plot_tracking(
         traj_irl, t_fault,
-        state_labels=['α (rad)', 'q (rad/s)'],
+        state_labels=[r'$\alpha$ (rad)', 'q (rad/s)'],
         title='F-16 战斗机 - IRL-FTC 跟踪性能',
         filename='f16_tracking_irl.png',
-    )
-    plot_error_norm(
+        output_dir=output_dir,
+    ),
+        plot_error_norm(
         {'IRL-FTC': traj_irl, 'LQR': traj_lqr, 'PID': traj_pid},
         t_fault=t_fault,
         title='F-16 战斗机 - 跟踪误差对比',
         filename='f16_error_comparison.png',
-    )
-    plot_irl_convergence(
+        output_dir=output_dir,
+    ),
+        plot_irl_convergence(
         irl_result,
         title='F-16 战斗机 - IRL 收敛曲线',
         filename='f16_irl_convergence.png',
+        output_dir=output_dir,
+    ),
+    ]
+    return outputs
+
+
+def _paper_series_from_matrix_history(history: np.ndarray) -> Dict[str, np.ndarray]:
+    return {
+        r'$\bar{P}_{11}$': history[:, 0, 0],
+        r'$2\bar{P}_{12}$': 2.0 * history[:, 0, 1],
+        r'$2\bar{P}_{13}$': 2.0 * history[:, 0, 2],
+        r'$2\bar{P}_{14}$': 2.0 * history[:, 0, 3],
+        r'$\bar{P}_{22}$': history[:, 1, 1],
+        r'$2\bar{P}_{23}$': 2.0 * history[:, 1, 2],
+        r'$2\bar{P}_{24}$': 2.0 * history[:, 1, 3],
+        r'$\bar{P}_{33}$': history[:, 2, 2],
+        r'$2\bar{P}_{34}$': 2.0 * history[:, 2, 3],
+        r'$\bar{P}_{44}$': history[:, 3, 3],
+    }
+
+
+def plot_robot_arm_paper_fig1(result: PaperRobotArmResult,
+                              filename: str = 'robot_arm_paper_fig1_tracking_errors.png',
+                              output_dir: Optional[Path] = None) -> Path:
+    """论文机械臂 Fig.1：跟踪误差轨迹。"""
+    fig, ax = plt.subplots(figsize=(8, 6))
+    ax.plot(result.t, result.e[:, 0], color='#2a7f2e', linewidth=1.6, label=r'$e_1$')
+    ax.plot(result.t, result.e[:, 1], color='#d95f02', linestyle='--', linewidth=1.6, label=r'$e_2$')
+    ax.set_title('Tracking error trajectories', fontsize=12, fontweight='bold')
+    ax.set_xlabel('Time (s)')
+    ax.set_ylabel('Tracking error')
+    ax.set_xlim(0.0, 100.0)
+    max_abs = max(4.0, float(np.max(np.abs(result.e))) * 1.05)
+    ax.set_ylim(-max_abs, max_abs)
+    ax.grid(True, alpha=0.3)
+    ax.legend(loc='upper right', frameon=False)
+
+    inset = inset_axes(ax, width='35%', height='25%', loc='lower right', borderpad=3.0)
+    mask = (result.t >= 70.0) & (result.t <= 79.0)
+    inset.plot(result.t[mask], result.e[mask, 0], color='#2a7f2e', linewidth=1.3)
+    inset.plot(result.t[mask], result.e[mask, 1], color='#d95f02', linestyle='--', linewidth=1.3)
+    inset.set_xlim(69.0, 79.0)
+    local_max = max(0.8, float(np.max(np.abs(result.e[mask]))) * 1.2)
+    inset.set_ylim(-local_max, local_max)
+    inset.grid(True, alpha=0.25)
+    mark_inset(ax, inset, loc1=2, loc2=4, fc='none', ec='0.2', lw=0.8)
+
+    fig.subplots_adjust(left=0.08, right=0.98, bottom=0.09, top=0.93)
+    return _savefig(filename, output_dir=output_dir)
+
+
+def plot_robot_arm_paper_fig2(result: PaperRobotArmResult,
+                              filename: str = 'robot_arm_paper_fig2_parameter_evolution.png',
+                              output_dir: Optional[Path] = None) -> Path:
+    """论文机械臂 Fig.2：参数矩阵演化。"""
+    fig, axes = plt.subplots(2, 1, figsize=(8.4, 8.0), sharex=True)
+    histories = [result.p1_history, result.p2_history]
+    titles = ['(a)', '(b)']
+    colors = [
+        '#1f77b4', '#ff7f0e', '#f1b514', '#9467bd', '#2ca02c',
+        '#8fd0ff', '#d62728', '#00429d', '#f4777f', '#bc8f00',
+    ]
+
+    for ax, history, title in zip(axes, histories, titles):
+        for color, (label, values) in zip(colors, _paper_series_from_matrix_history(history).items()):
+            ax.plot(result.t, values, color=color, linewidth=1.25, label=label)
+        ax.set_xlim(0.0, 100.0)
+        ax.grid(True, alpha=0.3)
+        ax.set_title(title, y=-0.18)
+        ax.legend(loc='center right', fontsize=8, frameon=False)
+
+    fig.suptitle(r'Evolution of parameter matrices: (a) $\bar{P}_1$ matrix parameters; (b) $\bar{P}_2$ matrix parameters.',
+                 fontsize=11, y=0.985)
+    axes[1].set_xlabel('Time (s)')
+    fig.subplots_adjust(left=0.06, right=0.97, bottom=0.07, top=0.94, hspace=0.07)
+    return _savefig(filename, output_dir=output_dir)
+
+
+def generate_robot_arm_paper_figures(
+    result: PaperRobotArmResult,
+    output_dir: Optional[Path] = None,
+) -> List[Path]:
+    """生成论文机械臂 Fig.1 / Fig.2。"""
+    print("\n生成机械臂论文复现图表...")
+    return [
+        plot_robot_arm_paper_fig1(result, output_dir=output_dir),
+        plot_robot_arm_paper_fig2(result, output_dir=output_dir),
+    ]
+
+
+# ════════════════════════════════════════════════════════════
+# F-16 论文图（Fig.4 / Fig.5）
+# ════════════════════════════════════════════════════════════
+
+def _f16_upper_tri_series(history: np.ndarray) -> Dict[str, np.ndarray]:
+    """从 6×6 矩阵历史中提取上三角元素（含对角线），21 条曲线。"""
+    n = history.shape[1]
+    series = {}
+    for i in range(n):
+        for j in range(i, n):
+            if i == j:
+                label = rf'$\bar{{P}}_{{{i+1}{j+1}}}$'
+                series[label] = history[:, i, j]
+            else:
+                label = rf'$2\bar{{P}}_{{{i+1}{j+1}}}$'
+                series[label] = 2.0 * history[:, i, j]
+    return series
+
+
+def plot_f16_paper_fig4(result: PaperF16Result,
+                        filename: str = 'f16_paper_fig4_tracking_trajectory.png',
+                        output_dir: Optional[Path] = None) -> Path:
+    """论文 F-16 Fig.4：追踪误差三维轨迹图。
+
+    绘制 e₁, e₂, e₃ 的时间历史，以及 3D 相轨迹。
+    左图：时间域误差曲线（故障前后对比）。
+    右图：(e₁, e₂, e₃) 三维相轨迹。
+    """
+    fig = plt.figure(figsize=(13, 5.5))
+
+    # ── 左图：时间域误差曲线 ─────────────────────────────
+    ax_t = fig.add_subplot(1, 2, 1)
+    colors_e = ['#1f77b4', '#d62728', '#2ca02c']
+    for j in range(result.e.shape[1]):
+        ax_t.plot(result.t, result.e[:, j],
+                  color=colors_e[j], linewidth=1.4,
+                  label=rf'$e_{j+1}$')
+    ax_t.axvline(x=40.0, color='k', linestyle=':', linewidth=1.0, alpha=0.6)
+    ax_t.text(40.5, ax_t.get_ylim()[1] * 0.9, 'fault', fontsize=8, alpha=0.7)
+    ax_t.set_xlabel('Time (s)')
+    ax_t.set_ylabel('Tracking error')
+    ax_t.set_title('Tracking error trajectories', fontsize=11)
+    ax_t.legend(loc='upper right', frameon=False, fontsize=9)
+    ax_t.grid(True, alpha=0.3)
+
+    # ── 右图：3D 相轨迹 ──────────────────────────────────
+    ax3 = fig.add_subplot(1, 2, 2, projection='3d')
+    e1, e2, e3 = result.e[:, 0], result.e[:, 1], result.e[:, 2]
+    t_fault_idx = int(40.0 / (result.t[1] - result.t[0]))
+
+    ax3.plot(e1[:t_fault_idx], e2[:t_fault_idx], e3[:t_fault_idx],
+             color='#1f77b4', linewidth=1.0, alpha=0.9, label='Pre-fault')
+    ax3.plot(e1[t_fault_idx:], e2[t_fault_idx:], e3[t_fault_idx:],
+             color='#d62728', linewidth=1.0, alpha=0.9, label='Post-fault')
+    ax3.scatter([0], [0], [0], c='k', s=30, zorder=5)  # 原点（追踪目标）
+    ax3.set_xlabel(r'$e_1$', fontsize=9)
+    ax3.set_ylabel(r'$e_2$', fontsize=9)
+    ax3.set_zlabel(r'$e_3$', fontsize=9)
+    ax3.set_title('3D tracking trajectory', fontsize=11)
+    ax3.legend(loc='upper left', frameon=False, fontsize=8)
+
+    fig.suptitle('Fig. 4  F-16 Tracking Dynamics', fontsize=12, y=1.01)
+    fig.tight_layout()
+    return _savefig(filename, output_dir=output_dir)
+
+
+def plot_f16_paper_fig5(result: PaperF16Result,
+                        filename: str = 'f16_paper_fig5_parameter_evolution.png',
+                        output_dir: Optional[Path] = None) -> Path:
+    """论文 F-16 Fig.5：参数矩阵 P̄₁/P̄₂ 演化曲线。
+
+    6×6 矩阵有 21 条独立曲线，以两个子图分别展示 P̄₁ 和 P̄₂。
+    为避免图例过于拥挤，只显示对角线元素的 label，
+    非对角线元素用细线无 label 绘制。
+    """
+    fig, axes = plt.subplots(2, 1, figsize=(9, 9), sharex=True)
+    n = result.p1_history.shape[1]
+
+    diag_colors = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728', '#9467bd', '#8c564b']
+    offdiag_color = '#aaaaaa'
+
+    for ax, history, title_char in zip(
+        axes, [result.p1_history, result.p2_history], ['1', '2']
+    ):
+        for i in range(n):
+            for j in range(i, n):
+                if i == j:
+                    label = rf'$\bar{{P}}_{{{i+1}{j+1}}}$'
+                    ax.plot(result.t, history[:, i, j],
+                            color=diag_colors[i], linewidth=1.5, label=label)
+                else:
+                    ax.plot(result.t, 2.0 * history[:, i, j],
+                            color=offdiag_color, linewidth=0.7, alpha=0.55)
+        ax.set_xlim(0.0, result.t[-1])
+        ax.grid(True, alpha=0.3)
+        ax.set_title(f'({chr(ord("a") + int(title_char) - 1)})', y=-0.18)
+        ax.legend(loc='center right', fontsize=8, frameon=False, ncol=2)
+
+    fig.suptitle(
+        r'Evolution of parameter matrices: (a) $\bar{P}_1$; (b) $\bar{P}_2$.',
+        fontsize=11, y=0.985,
     )
+    axes[1].set_xlabel('Time (s)')
+    fig.subplots_adjust(left=0.07, right=0.97, bottom=0.07, top=0.94, hspace=0.1)
+    return _savefig(filename, output_dir=output_dir)
+
+
+def generate_f16_paper_figures(
+    result: PaperF16Result,
+    output_dir: Optional[Path] = None,
+) -> List[Path]:
+    """生成论文 F-16 Fig.4 / Fig.5。"""
+    print("\n生成 F-16 论文复现图表...")
+    return [
+        plot_f16_paper_fig4(result, output_dir=output_dir),
+        plot_f16_paper_fig5(result, output_dir=output_dir),
+    ]
