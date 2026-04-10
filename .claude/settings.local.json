@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "WebFetch(domain:ieeexplore.ieee.org)",
+      "WebFetch(domain:www.sciencedirect.com)",
+      "WebFetch(domain:pubmed.ncbi.nlm.nih.gov)",
+      "WebFetch(domain:www.scilit.com)",
+      "WebFetch(domain:journals.sagepub.com)",
+      "WebFetch(domain:arxiv.org)",
+      "WebFetch(domain:www.researchgate.net)",
+      "Bash(python -c \"import numpy; import scipy; import matplotlib; print\\('numpy:', numpy.__version__, 'scipy:', scipy.__version__, 'matplotlib:', matplotlib.__version__\\)\")",
+      "Bash(python -m pytest src/tests/test_ts_fuzzy.py src/tests/test_fbf_gradient.py -v)",
+      "Bash(python -m pytest src/tests/test_irl_linear.py -v)",
+      "Bash(python -m pytest src/tests/ -v)",
+      "Bash(python main.py --exp1)"
+    ]
+  }
+}

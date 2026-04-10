@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# 环境
+.env
+.venv
+env/
+venv/
+ENV/
+
+# 数据和结果
+data/
+results/
+
+# 操作系统文件
+.DS_Store
+Thumbs.db
