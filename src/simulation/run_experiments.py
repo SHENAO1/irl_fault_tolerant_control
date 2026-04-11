@@ -22,6 +22,7 @@ from ..baselines.pid_controller import PIDController
 from .simulator import Simulator, Trajectory
 from ..irl.policy_iteration import PolicyIterationResult
 from .paper_robot_arm import run_paper_robot_arm_experiment
+from .paper_robot_arm_exact import run_paper_robot_arm_exact_experiment
 
 
 def run_robot_arm_experiment(verbose: bool = True):
@@ -47,6 +48,32 @@ def run_robot_arm_experiment(verbose: bool = True):
         'p2_final': paper_result.p2_final,
         'seed': paper_result.seed,
         'paper_result': paper_result,
+    }
+
+
+def run_robot_arm_experiment_exact(verbose: bool = True):
+    """
+    实验1：机械臂 strict paper path
+
+    Returns
+    -------
+    dict with keys:
+        't', 'e', 'x', 'xr', 'u', 'p1_history', 'p2_history',
+        'p1_final', 'p2_final', 'seed', 'exact_result'
+    """
+    exact_result = run_paper_robot_arm_exact_experiment(verbose=verbose)
+    return {
+        't': exact_result.t,
+        'e': exact_result.e,
+        'x': exact_result.x,
+        'xr': exact_result.xr,
+        'u': exact_result.u,
+        'p1_history': exact_result.p1_history,
+        'p2_history': exact_result.p2_history,
+        'p1_final': exact_result.p1_final,
+        'p2_final': exact_result.p2_final,
+        'seed': exact_result.seed,
+        'exact_result': exact_result,
     }
 
 

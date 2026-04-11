@@ -102,19 +102,18 @@ PAPER = {
     'dt': 0.01,
     't_end': 100.0,
     'window': 0.05,
-    'estimation_horizon': 20.0,
+    'estimation_horizon': 100.0,  # 保留供向后兼容，新 IRL 不使用
     't_fault': 70.0,
     'fault_alpha': 0.8,
     'sim_seed': 7,
     'e0': np.array([3.0, 2.0]),
-    'rls_covariance': 500.0,
-    'rls_forgetting': 0.995,
-    'rls_residual_clip': 5.0,
-    'rls_mix': 0.03,
-    'paper_anchor': 0.08,
-    'adaptive_mix': 0.2,
-    'initial_p_scale': 0.25,
-    'initial_ehat': np.array([1.0, 1.0]),
+    'initial_ehat': np.array([10.0, 10.0]),  # 足够大使初始 L_i≈1，保证系统稳定
+    'exploration_amp': 0.3,           # 探测噪声幅值（保证 PE 条件）
+    'min_windows_before_solve': 20,  # 触发第一次 LS 求解的最少窗口数
+    'init_windows_size': 100,        # 初始缓冲区大小（永久保留，保证 Θ 满秩）
+    'recent_windows_size': 100,      # 滑动缓冲区大小（适应故障后变化）
+    'irl_soft_update': 0.1,          # P̄ 软更新系数
+    'regularization': 1e-4,          # LS 正则化系数
     'paper_p1': np.array([
         [1.2679, 0.6739, 0.4782, 0.7748],
         [0.6739, 1.4973, 0.3785, 0.7009],
@@ -130,20 +129,63 @@ PAPER = {
 }
 
 
+PAPER_EXACT = {
+    'M': 1.0,
+    'J': 2.0,
+    'g': 9.81,
+    'L': 0.5,
+    'D': 2.0,
+    'upsilon': 1e-2 / np.pi,
+    'Q': np.diag([20.0, 20.0]),
+    'Q_aug': np.diag([20.0, 20.0, 0.0, 0.0]),
+    'R': np.array([[5.0]]),
+    'gamma': 0.6,
+    'lambda_adapt': np.array([5.0, 5.0]),
+    'eta': np.array([0.1, 0.1]),
+    'delta_decay': 0.03,
+    'dt': 0.01,
+    't_end': 100.0,
+    'window': 0.05,
+    't_fault': 70.0,
+    'fault_alpha': 0.8,
+    'sim_seed': 7,
+    'e0': np.array([3.0, 2.0]),
+    'initial_ehat': np.array([10.0, 10.0]),
+    'regularization': 1e-5,
+    'min_windows_before_solve': 24,
+    'recent_windows_size': 240,
+    'irl_soft_update': 0.08,
+    'p_init_rule1': np.diag([1.6, 1.6, 0.9, 0.9]),
+    'p_init_rule2': np.diag([1.4, 1.4, 0.9, 0.9]),
+    'spd_floor': 1e-5,
+    'max_feature_norm': 1e4,
+    'max_cost_integral': 1e5,
+    'max_matrix_entry': 200.0,
+}
+
+
 def paper_x_r(t: float) -> np.ndarray:
-    """论文 Example 1 参考轨迹。"""
+    """论文 Example 1 参考轨迹。
+
+    由参考模型 ODE ẋ_r = F·x_r，F=[[-0.1,1],[-1,-0.1]]，IC xr(0)=[1,-1] 解析求解：
+      xr1(t) = e^{-0.1t}·(cos(t) - sin(t))
+      xr2(t) = -e^{-0.1t}·(cos(t) + sin(t))
+    满足 xr(0)=[1,-1]，与论文 z(0)=[3,2,1,-1] 一致。
+    """
+    decay = np.exp(-0.1 * t)
     return np.array([
-        np.exp(-0.1 * t) * np.sin(t),
-        np.exp(-0.1 * t) * np.cos(t),
+        decay * (np.cos(t) - np.sin(t)),
+        -decay * (np.cos(t) + np.sin(t)),
     ])
 
 
 def paper_x_r_dot(t: float) -> np.ndarray:
-    """论文 Example 1 参考轨迹导数。"""
-    x_r = paper_x_r(t)
+    """论文 Example 1 参考轨迹导数（ẋ_r = F·x_r）。"""
+    xr = paper_x_r(t)
+    # F = [[-0.1, 1], [-1, -0.1]]
     return np.array([
-        -0.1 * x_r[0] + x_r[1],
-        -x_r[0] - 0.1 * x_r[1],
+        -0.1 * xr[0] + xr[1],
+        -xr[0] - 0.1 * xr[1],
     ])
 
 
@@ -155,3 +197,4 @@ def paper_fault_beta(t: float) -> float:
 
 
 PAPER['x0'] = PAPER['e0'] + paper_x_r(0.0)
+PAPER_EXACT['x0'] = PAPER_EXACT['e0'] + paper_x_r(0.0)

@@ -4,7 +4,7 @@
 With Actuator Faults via Integral Reinforcement Learning Method
 **作者：** Huaguang Zhang, Kun Zhang, Yuliang Cai, Jian Han
 **期刊：** IEEE Transactions on Fuzzy Systems, vol. 27, no. 10, pp. 1986–1998, 2019
-**更新时间：** 2026-04-10（最后更新：F-16 Fig.4/Fig.5 完成）
+**更新时间：** 2026-04-11（最后更新：新增 Claude Code / Codex 切换协议）
 
 ---
 
@@ -200,3 +200,37 @@ F-16 的 Fig.4/Fig.5 已实现，但 `src/config/f16_params.py` 的 `PAPER` 字�
 | 终端输出不使用 Unicode 特殊字符 | Windows GBK 编码 `UnicodeEncodeError` |
 | IRL 数据收集每 20 个窗口重启轨迹 | 防止 ∫e 漂出 FBF 覆盖范围导致矩阵奇异 |
 | config 文件中 PID 参数用 plain float | `np.array` 形状不兼容 PID 控制器 |
+
+---
+
+## 六、Claude Code / Codex 切换协议
+
+这部分只记录稳定流程，不记录某一次会话的临时状态。当前实时 baton 固定放在 `docs/session_state.md`。
+
+### 6.1 文档职责
+
+| 载体 | 职责 |
+|------|------|
+| `docs/session_state.md` | 当前任务唯一实时 baton，记录目标、证据、未决问题和唯一下一步 |
+| `docs/progress.md` | 项目级稳定事实、里程碑、长期已知问题 |
+| `plans/*.md` | 任务计划和高层方案，不记录临时会话状态 |
+| `results/runs/.../docs/summary.md` / `results/latest/.../docs/summary.md` | 结果证据，只回答“跑出了什么” |
+
+### 6.2 默认分工
+
+- Claude Code：论文、PDF、网页、外部资料阅读；方案比较；高层分析
+- Codex：仓库实现、测试验证、结果收尾、把研究结论落成代码和文档
+
+### 6.3 新会话恢复顺序
+
+1. 先读 `docs/session_state.md`
+2. 再读 `docs/progress.md`
+3. 如需结果证据，再读 `results/latest/<mode>/docs/summary.md`
+4. 最后检查当前 git dirty files
+
+### 6.4 切换规则
+
+- Claude Code 接近限额时，不等硬中断，先把最新状态压缩写入 `docs/session_state.md`
+- 形成长期技术判断时，先更新 `docs/progress.md`，再在 `docs/session_state.md` 中引用
+- `Exact Next Step` 必须写成接手后可直接执行的一步，不能写成“继续分析”
+- 多日恢复时，默认仍以 `docs/session_state.md` 为起点，不依赖历史聊天记录

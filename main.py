@@ -3,10 +3,11 @@
 
 运行方式：
     cd e:/wanru/irl_fault_tolerant_control
-    python main.py [--exp1] [--exp2] [--test]
+    python main.py [--exp1] [--exp1-exact] [--exp2] [--test]
 
 参数：
     --exp1 : 只运行实验1（机械臂）
+    --exp1-exact : 只运行机械臂 strict paper path
     --exp2 : 只运行实验2（F-16）
     --test : 只运行单元测试
     （不带参数默认运行全部实验）
@@ -32,18 +33,22 @@ RESULTS_ROOT = ROOT_PATH / 'results'
 
 from src.simulation.run_experiments import (
     run_robot_arm_experiment,
+    run_robot_arm_experiment_exact,
     run_robot_arm_experiment_legacy,
     run_f16_experiment,
 )
 from src.simulation.paper_robot_arm import write_paper_robot_arm_summary
+from src.simulation.paper_robot_arm_exact import write_paper_robot_arm_exact_summary
 from src.simulation.paper_f16 import (
     run_paper_f16_experiment,
     write_paper_f16_summary,
     PaperF16Result,
 )
+from src.config import robot_arm_params as ra
 from src.visualization.plot_results import (
     generate_robot_arm_figures,
     generate_robot_arm_paper_figures,
+    generate_robot_arm_paper_exact_figures,
     generate_f16_figures,
     generate_f16_paper_figures,
 )
@@ -228,6 +233,42 @@ def save_paper_robot_arm_data(results: dict, run_paths: RunPaths) -> List[Path]:
     return [data_path]
 
 
+def save_paper_robot_arm_exact_data(results: dict, run_paths: RunPaths) -> List[Path]:
+    """保存论文机械臂 strict path 数据。"""
+    exact = results['exact_result']
+    data_path = DATA_ROOT / f'{run_paths.run_id}_robot_arm_paper_exact.npz'
+    np.savez(
+        data_path,
+        t=exact.t,
+        x=exact.x,
+        xr=exact.xr,
+        e=exact.e,
+        z=exact.z,
+        u=exact.u,
+        u_fault=exact.u_fault,
+        memberships=exact.memberships,
+        u_rules=exact.u_rules,
+        p1_history=exact.p1_history,
+        p2_history=exact.p2_history,
+        p1_final=exact.p1_final,
+        p2_final=exact.p2_final,
+        ehat_history=exact.ehat_history,
+        seed=np.array([exact.seed]),
+        baseline_used=np.array([exact.baseline_used]),
+        target_anchor_used=np.array([exact.target_anchor_used]),
+    )
+    print(f"  strict path 数据已保存：{data_path}")
+
+    summary_path = run_paths.docs_dir / 'summary.md'
+    write_paper_robot_arm_exact_summary(
+        exact,
+        summary_path,
+        paper_targets=(ra.PAPER['paper_p1'], ra.PAPER['paper_p2']),
+    )
+    print(f"  strict path 摘要已保存：{summary_path}")
+    return [data_path]
+
+
 def format_duration(seconds: float) -> str:
     total_seconds = int(round(float(seconds)))
     hours, rem = divmod(total_seconds, 3600)
@@ -326,13 +367,14 @@ def write_legacy_robot_arm_summary(
 def main():
     parser = argparse.ArgumentParser(description='IRL 容错控制论文复现')
     parser.add_argument('--exp1', action='store_true', help='只运行机械臂论文复现实验')
+    parser.add_argument('--exp1-exact', action='store_true', help='只运行机械臂 strict paper path')
     parser.add_argument('--exp1-legacy', action='store_true', help='运行旧版机械臂实验')
     parser.add_argument('--exp2', action='store_true', help='只运行F-16实验')
     parser.add_argument('--test', action='store_true', help='只运行单元测试')
     parser.add_argument('--no-plot', action='store_true', help='不生成图表')
     args = parser.parse_args()
 
-    run_all = not (args.exp1 or args.exp1_legacy or args.exp2 or args.test)
+    run_all = not (args.exp1 or args.exp1_exact or args.exp1_legacy or args.exp2 or args.test)
 
     # ─── 单元测试 ────────────────────────────────────────────
     if args.test or run_all:
@@ -372,6 +414,27 @@ def main():
             update_compat_figures=True,
             update_paper_summary=True,
         )
+
+    if args.exp1_exact:
+        run_paths = create_run_paths('paper_exact')
+        start_time = time.perf_counter()
+        results1_exact = run_robot_arm_experiment_exact(verbose=True)
+        duration_seconds = time.perf_counter() - start_time
+        data_files = save_paper_robot_arm_exact_data(results1_exact, run_paths)
+
+        if not args.no_plot:
+            generate_robot_arm_paper_exact_figures(
+                results1_exact['exact_result'],
+                output_dir=run_paths.figures_dir,
+            )
+        write_manifest(
+            run_paths,
+            command=sys.argv,
+            data_files=data_files,
+            duration_seconds=duration_seconds,
+            notes=['robot arm paper exact reproduction'],
+        )
+        sync_run_outputs(run_paths)
 
     if args.exp1_legacy:
         run_paths = create_run_paths('legacy')

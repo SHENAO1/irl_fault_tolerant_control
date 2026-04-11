@@ -21,6 +21,7 @@ from mpl_toolkits.mplot3d import Axes3D  # noqa: F401（3D 绘图注册）
 from ..simulation.simulator import Trajectory
 from ..irl.policy_iteration import PolicyIterationResult
 from ..simulation.paper_robot_arm import PaperRobotArmResult
+from ..simulation.paper_robot_arm_exact import PaperRobotArmExactResult
 from ..simulation.paper_f16 import PaperF16Result
 
 # 全局字体设置（支持中文）
@@ -306,7 +307,7 @@ def plot_robot_arm_paper_fig1(result: PaperRobotArmResult,
     mask = (result.t >= 70.0) & (result.t <= 79.0)
     inset.plot(result.t[mask], result.e[mask, 0], color='#2a7f2e', linewidth=1.3)
     inset.plot(result.t[mask], result.e[mask, 1], color='#d95f02', linestyle='--', linewidth=1.3)
-    inset.set_xlim(69.0, 79.0)
+    inset.set_xlim(70.0, 79.0)
     local_max = max(0.8, float(np.max(np.abs(result.e[mask]))) * 1.2)
     inset.set_ylim(-local_max, local_max)
     inset.grid(True, alpha=0.25)
@@ -352,6 +353,26 @@ def generate_robot_arm_paper_figures(
     return [
         plot_robot_arm_paper_fig1(result, output_dir=output_dir),
         plot_robot_arm_paper_fig2(result, output_dir=output_dir),
+    ]
+
+
+def generate_robot_arm_paper_exact_figures(
+    result: PaperRobotArmExactResult,
+    output_dir: Optional[Path] = None,
+) -> List[Path]:
+    """生成机械臂 strict paper path 图表。"""
+    print("\n生成机械臂 strict paper path 图表...")
+    return [
+        plot_robot_arm_paper_fig1(
+            result,
+            filename='robot_arm_paper_fig1_tracking_errors_exact.png',
+            output_dir=output_dir,
+        ),
+        plot_robot_arm_paper_fig2(
+            result,
+            filename='robot_arm_paper_fig2_parameter_evolution_exact.png',
+            output_dir=output_dir,
+        ),
     ]
 
 

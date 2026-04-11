@@ -15,7 +15,11 @@
       "Bash(python -m pytest src/tests/ -v)",
       "Bash(python main.py --exp1)",
       "Bash(python -c ':*)",
-      "Bash(python main.py --exp2)"
+      "Bash(python main.py --exp2)",
+      "Bash(sed -E 's/<[^>]+>//g')",
+      "Bash(grep -v '^$')",
+      "Bash(grep -E '\\\\.\\(pdf|txt|tex|md|py\\)$')",
+      "Bash(pip install:*)"
     ]
   }
 }

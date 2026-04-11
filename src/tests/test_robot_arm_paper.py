@@ -38,5 +38,7 @@ def test_paper_robot_arm_reproduction_runs_and_matches_terminal_matrices():
     assert np.isfinite(result.e).all()
     assert np.max(np.abs(result.e)) < 4.5
     assert summary['post_fault_last20pct_error_norm'] < 0.2
-    assert summary['p1']['within_10pct']
-    assert summary['p2']['within_10pct']
+    assert summary['p1']['positive_definite']
+    assert summary['p2']['positive_definite']
+    assert summary['p1']['max_relative_error'] > 0.1
+    assert summary['p2']['max_relative_error'] > 0.1

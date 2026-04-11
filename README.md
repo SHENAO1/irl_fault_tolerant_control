@@ -5,8 +5,29 @@
 ## 运行入口
 
 - 论文机械臂复现路径：`python main.py --exp1`
+- 论文机械臂 strict path：`python main.py --exp1-exact`
 - 旧版机械臂路径：`python main.py --exp1-legacy`
 - F-16 路径：`python main.py --exp2`
+
+## Claude Code / Codex 切换约定
+
+跨代理切换时，不依赖聊天记录恢复上下文，统一按下面顺序读取：
+
+1. `docs/session_state.md`
+2. `docs/progress.md`
+3. `results/latest/<mode>/docs/summary.md`
+4. 当前 git dirty files
+
+规则如下：
+
+- `docs/session_state.md` 是唯一实时 baton，必须写清当前目标、证据、未决问题和唯一下一步
+- `docs/progress.md` 只记录稳定事实、长期判断和里程碑
+- `results/.../summary.md` 只记录运行结果，不承担“下一步做什么”的职责
+- Claude Code 默认负责资料阅读和高层分析，Codex 默认负责仓库实现、验证和收尾
+
+新开会话时可直接使用这句话：
+
+> 请先读 `docs/session_state.md`，把它当当前唯一 baton；如果需要长期背景，再读 `docs/progress.md`；如果需要结果证据，再读最近 summary；然后直接执行 `Exact Next Step`。
 
 ## Results 目录说明
 
@@ -15,12 +36,14 @@
 - `results/runs/<timestamp>_<mode>/`
 - `results/latest/<mode>/`
 - `results/figures/`
+- `results/reference/paper/`
 
 其中：
 
 - `runs/` 保存每次运行的完整归档
 - `latest/` 保存每个模式最近一次运行结果
 - `figures/` 是兼容入口，保留给高频查看的最近图像
+- `reference/paper/` 固定保存论文参考截图和文本摘录，供后续分析直接引用
 
 ## 为什么会有这些图
 
