@@ -180,20 +180,17 @@ PAPER = {
 
     # ── 仿真时间 ─────────────────────────────────────────
     'dt': 0.01,
-    # TODO: 从论文确认总时长（估计 80s）
     't_end': 80.0,
     'window': 0.05,
-    'estimation_horizon': 20.0,
 
-    # ── RLS 参数（参照机械臂） ────────────────────────────
-    'rls_covariance': 500.0,
-    'rls_forgetting': 0.995,
-    'rls_residual_clip': 5.0,
-    'rls_mix': 0.03,
-    'paper_anchor': 0.08,
-    'adaptive_mix': 0.2,
-    'initial_p_scale': 0.25,
-    'initial_ehat': np.array([1.0, 1.0]),
+    # ── IRL 参数（与 robot_arm_params.py 对齐）─────────────
+    'exploration_amp': 0.3,
+    'min_windows_before_solve': 20,
+    'init_windows_size': 100,
+    'recent_windows_size': 100,
+    'irl_soft_update': 0.1,
+    'regularization': 1e-4,
+    'initial_ehat': np.array([10.0, 10.0]),
 
     # ── 论文目标参数矩阵（来自论文 page-10 底部）─────────
     'paper_p1': _paper_p1,
@@ -205,17 +202,20 @@ PAPER = {
 
 
 def paper_fault_beta(t: float) -> float:
-    """论文 Example 2 时变偏置故障（t >= t_fault 时激活）。"""
+    """论文 Example 2 时变偏置故障：beta(t) = cos(t/10)(tanh(t-40)-1)。"""
     t_fault = PAPER['t_fault']
     if t < t_fault:
         return 0.0
-    return np.cos(t / 10.0) * np.exp(t_fault - t)
+    return np.cos(t / 10.0) * (np.tanh(t - t_fault) - 1.0)
 
 
 def paper_membership(alpha: float):
-    """论文 F-16 隶属函数：h₁(α) = sigmoid(-16α) × sigmoid(16α-1)。"""
-    s1 = 1.0 / (1.0 + np.exp(-16.0 * alpha))
-    s2 = 1.0 / (1.0 + np.exp(1.0 - 16.0 * alpha))
+    """论文 F-16 隶属函数（Eq.51）：
+    h1(alpha) = (1 - 1/(1+exp(6-16*alpha))) * (1/(1+exp(-6-16*alpha)))
+    h2 = 1 - h1
+    """
+    s1 = 1.0 - 1.0 / (1.0 + np.exp(6.0 - 16.0 * alpha))
+    s2 = 1.0 / (1.0 + np.exp(-6.0 - 16.0 * alpha))
     h1 = float(np.clip(s1 * s2, 0.0, 1.0))
     return np.array([h1, 1.0 - h1], dtype=float)
 

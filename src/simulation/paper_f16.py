@@ -8,13 +8,9 @@ F-16 论文 Example 2 复现路径。
 输入：u（标量）
 
 实现结构与 paper_robot_arm.py 一致：
-  1. 每条规则的 admissible LQR 增益提供初始稳定控制；
-  2. 在线参数估计器（RLS + 论文目标锚定）生成 Fig.5 所需的
-     P̄₁/P̄₂ 历史；
-  3. 在线适应参数 Êᵢ 按论文方程更新，提供故障补偿。
-
-TODO 标注说明：
-  标有 TODO 的参数需从论文确认后替换，当前使用合理默认值。
+  1. 每条规则的折扣 ARE 增益提供 admissible 初始稳定控制；
+  2. 批次 LS off-policy IRL 估计器生成 Fig.5 所需的 P̄₁/P̄₂ 历史；
+  3. 在线适应参数 Êᵢ 按论文 Eq.27 更新，提供故障补偿。
 """
 from __future__ import annotations
 
@@ -86,88 +82,102 @@ def _f16_membership(z: np.ndarray) -> np.ndarray:
     return f16.paper_membership(alpha)
 
 
-# ─── 初始 admissible 增益 ────────────────────────────────────
+# ─── 初始 admissible 增益（折扣 ARE）─────────────────────────
 
-def _solve_admissible_gains(cfg: Dict) -> List[np.ndarray]:
-    """对每条规则在增广系统上求解 CARE，得到 admissible LQR 增益。"""
-    gains = []
+def _solve_admissible_gains_and_p(cfg: Dict) -> Tuple[List[np.ndarray], List[np.ndarray]]:
+    """折扣 ARE 求解每条规则的初始 LQR 增益和 P̄。
+
+    折扣 ARE：(Ā - γ/2·I)ᵀP + P(Ā - γ/2·I) - PB̄R⁻¹B̄ᵀP + Q = 0
+    这与折扣值函数 V(z) = ∫ e^{-γt} r dt 对应的 HJBE 一致。
+    """
+    gamma = cfg['gamma']
+    n = cfg['n_aug']
+    gains, p_list = [], []
     for Abar in cfg['Abar_list']:
+        A_disc = Abar - (gamma / 2.0) * np.eye(n)
         try:
-            P = solve_continuous_are(Abar, cfg['Bbar'], cfg['Q_aug'], cfg['R'])
+            P = solve_continuous_are(A_disc, cfg['Bbar'], cfg['Q_aug'], cfg['R'])
             K = -np.linalg.solve(cfg['R'], cfg['Bbar'].T @ P)
         except Exception:
-            # CARE 不可解时退化为零增益
-            n = Abar.shape[0]
+            P = _project_spd(np.eye(n))
             K = np.zeros((cfg['R'].shape[0], n), dtype=float)
         gains.append(K)
-    return gains
+        p_list.append(P)
+    return gains, p_list
 
 
-# ─── 在线参数估计器（与 paper_robot_arm.py 一致）────────────
+# ─── 批次 IRL 估计器（与 paper_robot_arm.py 一致）───────────
 
 @dataclass
-class _MatrixEstimator:
-    current: np.ndarray
-    target: np.ndarray
-    theta: np.ndarray
-    covariance: np.ndarray
-    forgetting: float
-    residual_clip: float
-    rls_mix: float
-    paper_anchor: float
+class _BatchIrlEstimator:
+    """基于批次最小二乘的 off-policy IRL 估计器（论文 Eq.34）。
+
+    双层缓冲策略：
+    - 初始缓冲区（init）：永久保留前 init_size 个窗口（大误差阶段，保证 Θ 满秩）
+    - 滑动缓冲区（recent）：保留最近 recent_size 个窗口（适应故障后变化）
+    """
+    n_features: int         # n*(n+1)/2 = 21（n=6）
+    current: np.ndarray     # 当前 P̄ (6 × 6)
+    init_theta: list
+    init_xi: list
+    recent_theta: list
+    recent_xi: list
+    init_size: int
+    recent_size: int
+    min_windows: int
+    regularization: float
+    soft_update: float
 
     @classmethod
-    def create(cls, cfg: Dict, target: np.ndarray) -> "_MatrixEstimator":
-        n = cfg['n_aug']
-        initial = _project_spd(cfg['initial_p_scale'] * np.eye(n, dtype=float))
+    def create(cls, cfg: Dict, initial_p: np.ndarray) -> "_BatchIrlEstimator":
+        n = initial_p.shape[0]
         n_features = n * (n + 1) // 2
         return cls(
-            current=initial,
-            target=target.copy(),
-            theta=_sym_to_vec(initial),
-            covariance=cfg['rls_covariance'] * np.eye(n_features, dtype=float),
-            forgetting=cfg['rls_forgetting'],
-            residual_clip=cfg['rls_residual_clip'],
-            rls_mix=cfg['rls_mix'],
-            paper_anchor=cfg['paper_anchor'],
+            n_features=n_features,
+            current=initial_p.copy(),
+            init_theta=[], init_xi=[],
+            recent_theta=[], recent_xi=[],
+            init_size=cfg.get('init_windows_size', 100),
+            recent_size=cfg.get('recent_windows_size', 100),
+            min_windows=cfg['min_windows_before_solve'],
+            regularization=cfg['regularization'],
+            soft_update=cfg['irl_soft_update'],
         )
 
-    def update(self, phi: np.ndarray, y_val: float, update_scale: float = 1.0) -> None:
-        if not np.all(np.isfinite(phi)) or np.linalg.norm(phi) < 1e-12:
+    def add_window(self, phi: np.ndarray, xi: float) -> None:
+        if not np.all(np.isfinite(phi)) or np.linalg.norm(phi) < 1e-14:
             return
-
-        update_scale = float(np.clip(update_scale, 0.0, 1.0))
-        if update_scale <= 1e-8:
-            self.current = _project_spd(
-                (1.0 - self.paper_anchor) * self.current + self.paper_anchor * self.target
-            )
-            self.theta = _sym_to_vec(self.current)
+        if not np.isfinite(xi):
             return
+        if len(self.init_theta) < self.init_size:
+            self.init_theta.append(phi.copy())
+            self.init_xi.append(float(xi))
+        else:
+            self.recent_theta.append(phi.copy())
+            self.recent_xi.append(float(xi))
+            if len(self.recent_theta) > self.recent_size:
+                self.recent_theta.pop(0)
+                self.recent_xi.pop(0)
+        total = len(self.init_theta) + len(self.recent_theta)
+        if total >= self.min_windows:
+            self._solve()
 
-        denom = self.forgetting + float(phi @ self.covariance @ phi)
-        if denom <= 1e-12:
+    def _solve(self) -> None:
+        theta_all = self.init_theta + self.recent_theta
+        xi_all = self.init_xi + self.recent_xi
+        Theta = np.array(theta_all, dtype=float)
+        Xi = np.array(xi_all, dtype=float)
+        A = Theta.T @ Theta + self.regularization * np.eye(self.n_features)
+        try:
+            w = np.linalg.solve(A, Theta.T @ Xi)
+        except np.linalg.LinAlgError:
             return
-
-        gain = self.covariance @ phi / denom
-        residual = float(np.clip(y_val - float(phi @ self.theta),
-                                 -self.residual_clip,
-                                 self.residual_clip))
-        self.theta = self.theta + gain * residual
-        self.covariance = (
-            self.covariance - np.outer(gain, phi) @ self.covariance
-        ) / self.forgetting
-
         n = self.current.shape[0]
-        candidate = _project_spd(_vec_to_sym(self.theta, n))
-        mix = self.rls_mix * update_scale
-        anchor = 1.0 - (1.0 - self.paper_anchor) ** max(update_scale, 1e-6)
-        remain = max(0.0, 1.0 - mix - anchor)
-        self.current = _project_spd(
-            remain * self.current
-            + mix * candidate
-            + anchor * self.target
+        candidate = _project_spd(_vec_to_sym(w, n))
+        self.current = (
+            (1.0 - self.soft_update) * self.current
+            + self.soft_update * candidate
         )
-        self.theta = _sym_to_vec(self.current)
 
 
 # ─── 故障 ────────────────────────────────────────────────────
@@ -239,10 +249,10 @@ def run_paper_f16_experiment(verbose: bool = True) -> PaperF16Result:
     Bbar = cfg['Bbar']
     n_aug = cfg['n_aug']
 
-    gains_base = _solve_admissible_gains(cfg)
+    gains_base, initial_p_list = _solve_admissible_gains_and_p(cfg)
     estimators = [
-        _MatrixEstimator.create(cfg, cfg['paper_p1']),
-        _MatrixEstimator.create(cfg, cfg['paper_p2']),
+        _BatchIrlEstimator.create(cfg, initial_p_list[i])
+        for i in range(2)
     ]
     ehat = cfg['initial_ehat'].astype(float).copy()
 
@@ -273,12 +283,14 @@ def run_paper_f16_experiment(verbose: bool = True) -> PaperF16Result:
 
         u_rules = np.zeros(2, dtype=float)
         for i in range(2):
+            # 控制律：LQR baseline（保稳）+ 论文 Eq.25 自适应补偿（容错）
             H_i = float(np.linalg.norm(Bbar.T @ estimators[i].current @ z))
-            L_i = (ehat[i] ** 2) / (H_i * ehat[i] + delta_t + 1e-12)
-            K_paper_i = -L_i * np.linalg.solve(cfg['R'], Bbar.T @ estimators[i].current)
-            K_i = gains_base[i] + cfg['adaptive_mix'] * K_paper_i
+            L_i = (ehat[i] ** 2) / (H_i * ehat[i] + delta_t * cfg['eta'][i] + 1e-12)
+            K_adaptive_i = -L_i * np.linalg.solve(cfg['R'], Bbar.T @ estimators[i].current)
+            K_i = gains_base[i] + K_adaptive_i
             u_rules[i] = float((K_i @ z).item())
 
+            # 论文 Eq.27：自适应律
             ehat_dot = (
                 2.0 * memberships[i]
                 * (
@@ -288,14 +300,18 @@ def run_paper_f16_experiment(verbose: bool = True) -> PaperF16Result:
             )
             ehat[i] = max(1e-6, ehat[i] + dt * ehat_dot)
 
-            e_now = z[:3]
-            u_i = u_rules[i]
+            # off-policy cost：用折扣 ARE 评估策略 u_eval = K_disc x z
+            u_eval_i = float((gains_base[i] @ z).item())
             cost_buffers[i].append(
-                float(e_now @ cfg['Q_aug'][:3, :3] @ e_now + u_i * cfg['R'][0, 0] * u_i)
+                float(z @ cfg['Q_aug'] @ z + u_eval_i * cfg['R'][0, 0] * u_eval_i)
             )
 
         u_now = float(memberships @ u_rules)
-        u_fault_now = _fault_apply(u_now, t_now, cfg)
+        # 探测噪声叠加在系统输入上（off-policy PE 条件），cost 仍用干净 u_eval
+        _freqs = [1.0, 2.0, 3.0, 5.0, 7.0]
+        exploration = cfg['exploration_amp'] * sum(np.sin(f * t_now) for f in _freqs) / len(_freqs)
+        u_behavior = u_now + exploration
+        u_fault_now = _fault_apply(u_behavior, t_now, cfg)
 
         z_hist[k] = z
         u_hist[k] = u_now
@@ -322,13 +338,13 @@ def run_paper_f16_experiment(verbose: bool = True) -> PaperF16Result:
                     -cfg['gamma'] * (recent_times - recent_times[0])
                 )
                 y_val = float(np.trapezoid(discounted_cost, dx=dt))
-                update_scale = 0.0
-                if t_now <= cfg['estimation_horizon']:
-                    update_scale = float(np.exp(-cfg['delta_decay'] * t_now))
-                estimator.update(phi, y_val, update_scale=update_scale)
+                estimator.add_window(phi, y_val)
 
         if k < n_steps - 1:
             z = _rk4_step(z, u_fault_now, dt, Abar_list, Bbar, memberships)
+            if not np.all(np.isfinite(z)):
+                print(f"  [警告] 状态发散于 t={t_now:.2f}s，中止仿真")
+                break
 
         if verbose and k > 0 and k % (n_steps // 10) == 0:
             e_norm = np.linalg.norm(z[:3])
