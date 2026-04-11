@@ -142,11 +142,18 @@ def _fault_apply(u_nominal: float, t: float, cfg: Dict) -> float:
 
 
 def _solve_admissible_gains_and_p(cfg: Dict) -> Tuple[List[np.ndarray], List[np.ndarray]]:
-    """ARE 求解每条规则的初始 LQR 增益和 P̄（保证初始控制 admissible）。"""
+    """折扣 ARE 求解每条规则的初始 LQR 增益和 P̄。
+
+    折扣 ARE：(Ābar - γ/2·I)^T P + P(Ābar - γ/2·I) - P B̄ R⁻¹ B̄^T P + Q = 0
+    这与折扣值函数 V(z) = ∫ e^{-γt} r dt 对应的 HJBE 一致。
+    """
     Abar_list, Bbar = _paper_augmented_matrices(cfg)
+    gamma = cfg['gamma']
+    n = Bbar.shape[0]
     gains, p_list = [], []
     for Abar in Abar_list:
-        P = solve_continuous_are(Abar, Bbar, cfg['Q_aug'], cfg['R'])
+        A_disc = Abar - (gamma / 2.0) * np.eye(n)
+        P = solve_continuous_are(A_disc, Bbar, cfg['Q_aug'], cfg['R'])
         gains.append(-np.linalg.solve(cfg['R'], Bbar.T @ P))
         p_list.append(P)
     return gains, p_list
@@ -314,8 +321,8 @@ def run_paper_robot_arm_experiment(verbose: bool = True) -> PaperRobotArmResult:
                 )
             )
             ehat[i] = max(1e-6, ehat[i] + dt * ehat_dot)
-            # off-policy cost：用固定 LQR 评估策略 u_eval = K_ARE × z
-            # P̄ 将收敛到 LQR 值函数（= ARE 解 = 论文目标 P̄）
+            # off-policy cost：用折扣 ARE 评估策略 u_eval = K_disc × z
+            # P̄ 收敛到折扣值函数（与论文 P̄ 目标尺度一致）
             u_eval_i = float((gains_base[i] @ z_now).item())
             cost_buffers[i].append(float(z_now @ cfg['Q_aug'] @ z_now
                                          + u_eval_i * cfg['R'][0, 0] * u_eval_i))
