@@ -44,6 +44,10 @@ from src.simulation.paper_f16 import (
     write_paper_f16_summary,
     PaperF16Result,
 )
+from src.simulation.paper_f16_lmi import (
+    run_f16_comparison_experiment,
+    F16ComparisonResult,
+)
 from src.config import robot_arm_params as ra
 from src.visualization.plot_results import (
     generate_robot_arm_figures,
@@ -51,6 +55,7 @@ from src.visualization.plot_results import (
     generate_robot_arm_paper_exact_figures,
     generate_f16_figures,
     generate_f16_paper_figures,
+    generate_f16_comparison_figures,
 )
 
 
@@ -496,6 +501,10 @@ def main():
 
         if not args.no_plot:
             generate_f16_paper_figures(f16_result, output_dir=run_paths.figures_dir)
+
+            # Fig.6 IRL vs LMI 对比
+            comparison_result = run_f16_comparison_experiment(verbose=True)
+            generate_f16_comparison_figures(comparison_result, output_dir=run_paths.figures_dir)
 
         write_manifest(
             run_paths,

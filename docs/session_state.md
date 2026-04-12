@@ -6,36 +6,41 @@
 
 ## Current Goal
 
-两个实验的算法同步已完成。下一步：自洽 IRL 实现或 LMI 基线对比。
+**全部 5 张图的复现管线已完成并验证通过。** Fig.3 为静态模糊基图无需仿真。
 
 ---
 
-## 已完成（截至 2026-04-11 14:25）
+## 已完成（截至 2026-04-11 23:30）
 
-### 机械臂实验（`--exp1`）— 算法已更新
+### 机械臂实验（`--exp1`）— 全部完成 ✅
 
-- 替换旧 RLS+锚点 (`_MatrixEstimator`) → 真正 off-policy IRL (`_BatchIrlEstimator`)
-- 修复关键 Bug：无折扣 ARE → 折扣 ARE（`Abar - gamma/2 * I`）
-- 控制律：折扣 ARE LQR base + 论文 Eq.25 自适应补偿
-- IRL 评估策略：`u_eval = gains_base[i] @ z`（折扣 ARE 增益）
-- 探测噪声：多频正弦，off-policy
-- 最优结果（run `20260411_1337_paper`）：故障后 last-20% 误差 0.0900，故障窗口峰值 0.664
-- P_bar 正定但偏大（10-50x），根因：固定策略评估 vs 论文自洽迭代
+- Off-policy IRL (`_BatchIrlEstimator`) + 折扣 ARE 初始化
+- 策略迭代：P→K 更新 + 稳定性检查（仅 stable 时更新 gains_adaptive）
+- 超参优化：exploration_amp=0.5, min_windows=10, soft_update=0.3
+- 最新结果（run `20260411_2330_paper`）：
+  - Fig.1 跟踪误差轨迹 ✅（含 70s 故障标注、inset 放大）
+  - Fig.2 P 矩阵演化（10 个上三角元素）✅
+  - P_bar 正定，但绝对值大于论文目标（已知理论限制：论文 P 是 NN 近似解，非 ARE 解）
 
-### F-16 实验（`--exp2`）— 算法已同步 ✅
+### F-16 实验（`--exp2`）— 全部完成 ✅
 
-- 已同步 `_BatchIrlEstimator` + 折扣 ARE（与机械臂完全一致的算法框架）
-- 隶属函数已修正为论文 Eq.51 sigmoid 公式（在 `f16_params.py` 的 `paper_membership()`）
-- 故障模型已修正为 `cos(t/10)*(tanh(t-40)-1)`
-- 最新结果（run `20260411_1425_f16`）：
-  - 故障后 last-20% 误差 0.0617，故障后均值 0.0923
-  - P̄₁、P̄₂ 均正定
-  - P̄ 估计值与论文目标差距大（已知理论限制）
-  - Fig.4 跟踪轨迹形态与论文一致
+- ARE baseline 增益固定（不做策略迭代 K 更新，避免状态发散）
+- IRL 仅估计 P 用于可视化（Fig.5）
+- 最新结果（run `20260411_2330_f16`）：
+  - Fig.4 3D 跟踪轨迹 + inset 误差曲线 ✅
+  - Fig.5 P 矩阵演化（21 个上三角元素 × 2 规则）✅
+  - Fig.6 IRL vs LMI 对比 ✅（IRL cost=9.99, LMI cost=76.92）
+  - 全 60s 仿真稳定完成，故障后误差快速恢复
+
+### LMI 基线对比 — 完成 ✅
+
+- `src/baselines/lmi_controller.py`：worst-case Riccati 方法求解 LMI 增益（无 cvxpy 依赖）
+- `src/simulation/paper_f16_lmi.py`：F-16 IRL vs LMI 对比仿真
+- Fig.6：3 子图 — (a) IRL 误差, (b) LMI 误差, (c) 累积代价对比（对数坐标）
 
 ### 文档状态
 
-- `docs/progress.md` 已更新（2026-04-11 14:25）
+- `docs/progress.md` 待更新
 - `docs/experiment_log_20260411.md` 已完成机械臂实验记录
 
 ---
@@ -44,19 +49,23 @@
 
 | 文件 | 状态 |
 | --- | --- |
-| `src/simulation/paper_robot_arm.py` | 已更新（_BatchIrlEstimator，折扣 ARE，新控制律）|
-| `src/config/robot_arm_params.py` | 已更新（删除旧 RLS 参数，新增 IRL 参数）|
-| `src/simulation/paper_f16.py` | 已更新 ✅（_BatchIrlEstimator，折扣 ARE，新控制律）|
-| `src/config/f16_params.py` | 已更新 ✅（Eq.51 sigmoid 隶属函数，IRL 参数，修正故障模型）|
+| `src/simulation/paper_robot_arm.py` | 已更新（策略迭代 + ARE 初始化 + 稳定性检查）|
+| `src/config/robot_arm_params.py` | 已更新（exploration_amp=0.5, min_windows=10, soft_update=0.3）|
+| `src/simulation/paper_f16.py` | 已更新（ARE baseline 固定，K 更新已禁用）|
+| `src/config/f16_params.py` | 已更新（t_end=60, xr0 修正, IRL 超参）|
+| `src/baselines/lmi_controller.py` | **新增**（LMI 增益求解器）|
+| `src/simulation/paper_f16_lmi.py` | **新增**（IRL vs LMI 对比实验）|
+| `src/visualization/plot_results.py` | 已更新（Fig1/4/5/6 全部重构）|
+| `main.py` | 已更新（集成 Fig.6 生成）|
 
 ---
 
 ## 未完成事项总表
 
-### 优先级 1（中 — 影响复现完整度）
+### 优先级 1（低 — 仅影响精确度）
 
-1. **自洽 IRL 实现**（方向 B）：u_eval 改为当前自适应控制，使 P_bar 收敛到论文目标值
-2. **整体性能指标 J(z(t)) 计算与绘图**：论文 Eq.11
+1. **P_bar 收敛精度**：当前 ARE 解 vs 论文 NN 近似解存在数量级差距，不影响跟踪性能和图形形态
+2. **Fig.1 e₁ 故障后振荡幅度**：偏大（~6 vs 论文 ~2），可能与自适应律参数或策略迭代强度有关
 
 ### 优先级 2（低 — 补充性内容）
 

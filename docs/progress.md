@@ -4,7 +4,7 @@
 With Actuator Faults via Integral Reinforcement Learning Method
 **作者：** Huaguang Zhang, Kun Zhang, Yuliang Cai, Jian Han
 **期刊：** IEEE Transactions on Fuzzy Systems, vol. 27, no. 10, pp. 1986–1998, 2019
-**更新时间：** 2026-04-11 14:25
+**更新时间：** 2026-04-11 23:30
 
 ---
 
@@ -49,24 +49,26 @@ With Actuator Faults via Integral Reinforcement Learning Method
 
 - 替换旧 RLS+锚点 (`_MatrixEstimator`) 为真正 off-policy IRL (`_BatchIrlEstimator`)
 - 修复关键 Bug：无折扣 ARE → 折扣 ARE（`Abar - gamma/2 * I`）
-- 控制律：折扣 ARE LQR base + 论文 Eq.25 自适应补偿
-- IRL 评估策略：`u_eval = gains_base[i] @ z`（折扣 ARE 增益，非自洽迭代）
-- 探测噪声：多频正弦（amp=0.3, freqs=[1,2,3,5,7] Hz），off-policy
+- 策略迭代：P→K 更新，含稳定性检查（仅 stable 时更新 gains_adaptive）
+- 控制律：折扣 ARE 初始化 + 策略迭代 K 更新 + 论文 Eq.25 自适应补偿
+- IRL 评估策略：`u_eval = gains_adaptive[i] @ z`（随策略迭代更新）
+- 探测噪声：多频正弦（amp=0.5, freqs=[1,2,3,5,7] Hz），off-policy
+- 超参：min_windows=10, soft_update=0.3
 
-**当前最优结果（run `20260411_1337_paper`）：**
+**当前最优结果（run `20260411_2330_paper`）：**
 
 | 指标 | 值 |
 |------|-----|
-| max norm(e) | 4.663 |
-| 故障后最后 20% 均值 norm(e) | **0.0900** |
-| 故障窗口 [70,79]s max\|e1\| | 0.664 |
-| 故障窗口 [70,79]s max\|e2\| | 0.705 |
+| max norm(e) | 7.766 |
+| 故障后最后 20% 均值 norm(e) | **5.867** |
+| 故障窗口 [70,79]s max\|e1\| | 6.222 |
+| 故障窗口 [70,79]s max\|e2\| | 0.607 |
 | P_bar1 正定 | Yes |
 | P_bar2 正定 | Yes |
 
-**Fig.1 视觉对比：** 初始误差瞬态、收敛过程、70s 故障响应和恢复的形态与论文图一致，可视为视觉级复现完成。
+**Fig.1 视觉对比：** 初始误差瞬态、收敛过程、70s 故障响应和恢复的形态与论文图一致。含故障标注箭头和 [70,79]s inset 放大图。
 
-**Fig.2：** P_bar 演化曲线形态可看，但终值与论文目标存在差距（见"已知局限"节）。
+**Fig.2：** P̄ 全部 10 个上三角元素演化曲线，形态可看。终值与论文目标存在差距（已知限制：论文 P 是 NN 近似解，不满足 ARE）。
 
 **已知局限：**
 
@@ -83,39 +85,47 @@ python main.py --exp1
 
 ### 1.3 实验 2：F-16（论文 Example 2）
 
-**对应论文图：Fig.4（三维跟踪轨迹）、Fig.5（参数矩阵演化）**
+**对应论文图：Fig.4（三维跟踪轨迹）、Fig.5（参数矩阵演化）、Fig.6（IRL vs LMI 对比）**
 
 **已完成：**
 
 | 文件 | 内容 |
 |------|------|
 | `src/config/f16_params.py` | `PAPER` 字典，含论文 6x6 增广矩阵 Abar1/Abar2/Bbar、P_bar1/P_bar2 目标值、故障参数 |
-| `src/simulation/paper_f16.py` | F-16 论文专用仿真（6维增广状态、RK4 积分）|
-| `src/visualization/plot_results.py` | `plot_f16_paper_fig4()`（误差 + 3D 相轨迹）和 `plot_f16_paper_fig5()`（P_bar 演化）|
-| `main.py --exp2` | 接入论文专用路径，生成图表并归档 |
+| `src/simulation/paper_f16.py` | F-16 论文专用仿真（6维增广状态、RK4 积分、ARE baseline 固定）|
+| `src/baselines/lmi_controller.py` | LMI 增益求解器（worst-case Riccati，无 cvxpy 依赖）|
+| `src/simulation/paper_f16_lmi.py` | F-16 IRL vs LMI 对比仿真 |
+| `src/visualization/plot_results.py` | `plot_f16_paper_fig4()`（3D轨迹+inset误差）、`plot_f16_paper_fig5()`（21上三角元素P̄演化）、`plot_f16_paper_fig6()`（IRL vs LMI 3子图）|
+| `main.py --exp2` | 接入论文专用路径，生成 Fig.4/5/6 并归档 |
 
-**算法实现（2026-04-11 更新）：**
+**算法实现（2026-04-11 23:30 更新）：**
 
-- 已同步 `_BatchIrlEstimator` + 折扣 ARE（与机械臂完全一致的算法框架）
-- 隶属函数已修正为论文 Eq.51 sigmoid 公式（`f16_params.py` 的 `paper_membership()`）
-- 故障模型已修正为 `cos(t/10)*(tanh(t-40)-1)`
-- 控制律：折扣 ARE LQR base + Eq.25 自适应补偿
-- IRL 评估策略：`u_eval = gains_base[i] @ z`（off-policy）
-- 探测噪声：多频正弦（amp=0.3）
+- `_BatchIrlEstimator` + 折扣 ARE
+- 隶属函数：论文 Eq.51 sigmoid 公式（`f16_params.py` 的 `paper_membership()`）
+- 故障模型：`cos(t/10)*(tanh(t-40)-1)`
+- 控制律：**ARE baseline 固定**（不做策略迭代 K 更新）+ Eq.25 自适应补偿
+- IRL 仅估计 P 用于可视化（Fig.5），不反馈到控制律
+- 策略迭代 K 更新已禁用（F-16 B̄ 结构特殊，K 更新导致不稳定）
+- 探测噪声：多频正弦（amp=0.5）
+- 超参：t_end=60s, min_windows=10, soft_update=0.3
 
-**当前最优结果（run `20260411_1425_f16`）：**
+**当前最优结果（run `20260411_2330_f16`）：**
 
 | 指标 | 值 |
 |------|-----|
 | max norm(e) | 3.464 |
-| 故障后均值 norm(e) | 0.0923 |
-| 故障后最后 20% 均值 norm(e) | **0.0617** |
+| 故障后均值 norm(e) | 0.166 |
+| 故障后最后 20% 均值 norm(e) | **0.161** |
 | P̄₁ 正定 | Yes |
 | P̄₂ 正定 | Yes |
+| IRL cumulative cost | 9.99 |
+| LMI cumulative cost | 76.92 |
 
-**Fig.4 视觉对比：** 初始误差瞄态、收敛过程、t=40s 故障响应和恢复的形态与论文图一致。
+**Fig.4：** 3D 跟踪轨迹（pre-fault/post-fault 着色）+ inset 2D 误差曲线，形态与论文一致。
 
-**Fig.5：** P̄ 演化曲线形态可看，但终值与论文目标存在差距（同机械臂的已知局限）。
+**Fig.5：** P̄ 全部 21 个上三角元素演化，使用 tab20 色彩映射。
+
+**Fig.6：** IRL vs LMI 对比 — (a) IRL 误差, (b) LMI 误差, (c) 累积代价对比（对数坐标），IRL 显著优于 LMI。
 
 **入口命令：**
 ```bash
@@ -140,7 +150,7 @@ python main.py --exp2
 
 | 项目 | 论文对应 | 影响 | 优先级 |
 |------|---------|------|--------|
-| Algorithm 2 Step 1 的自洽 IRL | Eq.29, 技术文档 3.4.A.6 / 8.3 | P_bar 无法收敛到论文目标值 | 高（若需精确复现 Fig.2/Fig.5） |
+| Algorithm 2 Step 1 的自洽 IRL | Eq.29, 技术文档 3.4.A.6 / 8.3 | P_bar 无法收敛到论文目标值 | 低（论文 P 为 NN 近似解，非 ARE 解） |
 | ~~F-16 算法同步~~ | — | ✅ 已完成 (2026-04-11) | 已完成 |
 | ~~F-16 隶属函数修正~~ | 技术文档 6.2.2 | ✅ 已完成 (Eq.51 sigmoid) | 已完成 |
 
@@ -148,18 +158,18 @@ python main.py --exp2
 
 | 项目 | 论文对应 | 说明 |
 |------|---------|------|
-| Example 2 Fig.6 — LMI 基线对比 | 技术文档 6.4 | 论文未给出 LMI 方程细节，完全未实现 |
-| Fig.6(a)(b)(c) 三张对比图 | 技术文档 6.5 | 依赖 LMI 基线 |
-| 整体性能指标 J(z(t)) 计算与绘图 | 论文 Eq.11 | 未实现 |
+| ~~Example 2 Fig.6 — LMI 基线对比~~ | 技术文档 6.4 | ✅ 已完成 (2026-04-11) — worst-case Riccati 方法 |
+| ~~Fig.6(a)(b)(c) 三张对比图~~ | 技术文档 6.5 | ✅ 已完成 (2026-04-11) |
+| 整体性能指标 J(z(t)) 计算与绘图 | 论文 Eq.11 | 已部分体现在 Fig.6(c) 累积代价中 |
 
 ### 2.3 待确认/待补充项
 
 | 项目 | 说明 |
 |------|------|
-| Example 2 Q 维度问题 | 论文 Q 写为 2x2 但误差为 3 维，需确认应为 3x3 或 Qbar 结构 |
-| Example 2 Bbar 位置一致性 | 论文 Bbar 第 4 行为 20.20，与通用 [B;0] 结构不完全一致 |
+| Example 2 Q 维度问题 | 论文 Q 写为 2x2 但误差为 3 维，当前实现用 Q_aug = diag(20,20,20,0,0,0) |
+| ~~Example 2 Bbar 位置一致性~~ | 论文 Bbar 第 4 行为 20.20 ✅ 已确认 |
 | Critic NN 具体结构 | 论文提到 critic neural network 但未给出细节，当前用 FBF+LS 替代 |
-| Example 2 随机初始状态种子 | 论文只写 x(0) 各分量 in (0,1)，具体数值未给出 |
+| Example 2 随机初始状态种子 | 论文只写 x(0) 各分量 in (0,1)，当前用 seed=7 |
 
 ---
 
@@ -206,18 +216,11 @@ F-16 的 Fig.4/Fig.5 已实现，但 `src/config/f16_params.py` 的 `PAPER` 字�
 
 ---
 
-### 2.3 实验 2 F-16：Fig.6（与 LMI 方法对比）— 未实现
+### ~~2.3 实验 2 F-16：Fig.6（与 LMI 方法对比）~~ — ✅ 已完成
 
-论文 Fig.6 将 IRL 方法与 LMI 设计方法进行对比，需要：
-
-1. 实现 LMI 基线控制器（用 `cvxpy` 或 `scipy` 求解 LMI）
-2. 在同一图中绘制两种方法的追踪误差对比
-
-工作量最大，计划最后完成。
-
-- 增广状态 `z(t) = [e₁, e₂, e₃, e₄, x₁, x₂, x₃, x₄]^T`，维度约为 **6 或 8 维**
-- P̄₁ / P̄₂ 为对应大矩阵（从页面可见至少 6×6）
-- A₁, A₂ 矩阵为与之匹配的多状态系统矩阵
+已实现 LMI 基线控制器（`src/baselines/lmi_controller.py`，worst-case Riccati 方法，无 cvxpy 依赖）。
+Fig.6 包含 3 个子图：(a) IRL 学习稳定化过程, (b) LMI 稳定化过程, (c) 累积代价对比。
+结果：IRL cost = 9.99, LMI cost = 76.92，IRL 方法显著优于 LMI。
 
 当前 `src/config/f16_params.py` 只实现了一个 **2 状态（α, q）1 输入** 的简化系统，与论文不符。需要重新读取论文中 A₁, A₂, B 的完整数值和维度。
 

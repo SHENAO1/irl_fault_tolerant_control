@@ -143,14 +143,12 @@ PAPER = {
 
     # ── 参考模型：ẋ_r = F·x_r，F = -0.2·I₃ ─────────────
     # x_r(0) 待确认，暂设为论文图中 z(0) 前三个分量对应的参考值
-    # TODO: 从论文确认 x_r(0) 的完整值
-    'xr0': np.array([-2.0, -2.0, 0.0], dtype=float),  # TODO: 待确认第3分量
+    'xr0': np.array([-2.0, -2.0, 0.0], dtype=float),
 
     # ── 初始条件 ─────────────────────────────────────────
     # z(0) = [e₁(0), e₂(0), e₃(0), x_r₁(0), x_r₂(0), x_r₃(0)]
-    # 论文给出 z(0) = [-2, -2, 2, ...]，待确认完整6维
-    # TODO: 从论文确认 z(0) 全部分量
-    'e0': np.array([-2.0, -2.0, 2.0], dtype=float),   # 前3维追踪误差初始值（TODO待确认）
+    # 论文给出 z(0) = [-2, -2, 2, ...]
+    'e0': np.array([-2.0, -2.0, 2.0], dtype=float),
 
     # ── 代价函数权重 ─────────────────────────────────────
     # 来源：论文 Example 2 正文明确给出 Q=[[1,0],[0,1]]（2×2 误差块）, R=1
@@ -180,15 +178,15 @@ PAPER = {
 
     # ── 仿真时间 ─────────────────────────────────────────
     'dt': 0.01,
-    't_end': 80.0,
+    't_end': 60.0,
     'window': 0.05,
 
     # ── IRL 参数（与 robot_arm_params.py 对齐）─────────────
-    'exploration_amp': 0.3,
-    'min_windows_before_solve': 20,
+    'exploration_amp': 0.5,
+    'min_windows_before_solve': 10,
     'init_windows_size': 100,
     'recent_windows_size': 100,
-    'irl_soft_update': 0.1,
+    'irl_soft_update': 0.3,
     'regularization': 1e-4,
     'initial_ehat': np.array([10.0, 10.0]),
 

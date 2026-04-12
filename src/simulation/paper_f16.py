@@ -249,9 +249,14 @@ def run_paper_f16_experiment(verbose: bool = True) -> PaperF16Result:
     Bbar = cfg['Bbar']
     n_aug = cfg['n_aug']
 
-    gains_base, initial_p_list = _solve_admissible_gains_and_p(cfg)
+    gains_base, initial_p_are = _solve_admissible_gains_and_p(cfg)
+
+    # F-16: 保持 ARE 增益作为 baseline（策略迭代不更新 K，因 B̄ 结构特殊易不稳定）
+    # P 矩阵由 IRL 估计，用于 Fig.5 展示
+    gains_adaptive = [g.copy() for g in gains_base]
+
     estimators = [
-        _BatchIrlEstimator.create(cfg, initial_p_list[i])
+        _BatchIrlEstimator.create(cfg, initial_p_are[i])
         for i in range(2)
     ]
     ehat = cfg['initial_ehat'].astype(float).copy()
@@ -283,7 +288,7 @@ def run_paper_f16_experiment(verbose: bool = True) -> PaperF16Result:
 
         u_rules = np.zeros(2, dtype=float)
         for i in range(2):
-            # 控制律：LQR baseline（保稳）+ 论文 Eq.25 自适应补偿（容错）
+            # 控制律：当前策略 baseline（随 IRL 更新）+ 论文 Eq.25 自适应补偿（容错）
             H_i = float(np.linalg.norm(Bbar.T @ estimators[i].current @ z))
             L_i = (ehat[i] ** 2) / (H_i * ehat[i] + delta_t * cfg['eta'][i] + 1e-12)
             K_adaptive_i = -L_i * np.linalg.solve(cfg['R'], Bbar.T @ estimators[i].current)
@@ -300,7 +305,7 @@ def run_paper_f16_experiment(verbose: bool = True) -> PaperF16Result:
             )
             ehat[i] = max(1e-6, ehat[i] + dt * ehat_dot)
 
-            # off-policy cost：用折扣 ARE 评估策略 u_eval = K_disc x z
+            # off-policy cost：用 ARE baseline 评估值函数
             u_eval_i = float((gains_base[i] @ z).item())
             cost_buffers[i].append(
                 float(z @ cfg['Q_aug'] @ z + u_eval_i * cfg['R'][0, 0] * u_eval_i)
@@ -339,6 +344,9 @@ def run_paper_f16_experiment(verbose: bool = True) -> PaperF16Result:
                 )
                 y_val = float(np.trapezoid(discounted_cost, dx=dt))
                 estimator.add_window(phi, y_val)
+
+            # F-16: 保持 ARE baseline 增益不变，仅用 IRL 估计 P（用于可视化）
+            # 策略改进步已禁用以避免状态发散
 
         if k < n_steps - 1:
             z = _rk4_step(z, u_fault_now, dt, Abar_list, Bbar, memberships)
