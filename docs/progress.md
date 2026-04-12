@@ -4,7 +4,7 @@
 With Actuator Faults via Integral Reinforcement Learning Method
 **作者：** Huaguang Zhang, Kun Zhang, Yuliang Cai, Jian Han
 **期刊：** IEEE Transactions on Fuzzy Systems, vol. 27, no. 10, pp. 1986–1998, 2019
-**更新时间：** 2026-04-11 23:30
+**更新时间：** 2026-04-12
 
 ---
 
@@ -55,14 +55,14 @@ With Actuator Faults via Integral Reinforcement Learning Method
 - 探测噪声：多频正弦（amp=0.5, freqs=[1,2,3,5,7] Hz），off-policy
 - 超参：min_windows=10, soft_update=0.3
 
-**当前最优结果（run `20260411_2330_paper`）：**
+**当前最优结果（run `20260412_0910_paper`）：**
 
 | 指标 | 值 |
 |------|-----|
-| max norm(e) | 7.766 |
-| 故障后最后 20% 均值 norm(e) | **5.867** |
-| 故障窗口 [70,79]s max\|e1\| | 6.222 |
-| 故障窗口 [70,79]s max\|e2\| | 0.607 |
+| max norm(e) | 3.6775 |
+| 故障后最后 20% 均值 norm(e) | **0.0884** |
+| 故障窗口 [70,79]s max\|e1\| | 0.6193 |
+| 故障窗口 [70,79]s max\|e2\| | 0.6695 |
 | P_bar1 正定 | Yes |
 | P_bar2 正定 | Yes |
 
@@ -109,7 +109,7 @@ python main.py --exp1
 - 探测噪声：多频正弦（amp=0.5）
 - 超参：t_end=60s, min_windows=10, soft_update=0.3
 
-**当前最优结果（run `20260411_2330_f16`）：**
+**当前最优结果（run `20260412_0910_f16`）：**
 
 | 指标 | 值 |
 |------|-----|
@@ -173,70 +173,13 @@ python main.py --exp2
 
 ---
 
-## 二、尚未完成的内容
-
-### 2.1 实验 1 机械臂：算法层面的已知局限
-
-当前 Fig.1 / Fig.2 视觉复现**已完成**，但实现方式与论文算法存在以下已知差异，且经过验证**无法通过调参消除**：
-
-**局限 1：P̄ 锚定机制（已确认无法去除）**
-
-`_MatrixEstimator.update()` 中每步将 P̄ 向论文目标值拉拽（`paper_anchor=0.08`），而非纯在线学习。
-
-尝试去除锚定后验证发现，论文 P̄ 不满足当前系统参数的 Lyapunov 方程（残差 ~17，应为 0）：
-
-```
-Rule 1: max Lyapunov residual = 17.34  （应为 0）
-Rule 2: max Lyapunov residual = 19.26  （应为 0）
-```
-
-这意味着论文 P̄ 根本不是当前系统参数下 IRL 的解，纯 RLS 永远收敛不到这组值。**该问题不可通过调参修复**，需要论文作者提供完整实现细节才能确认根本原因。详见 `docs/option_b_analysis.md`。
-
-**局限 2：控制律含 LQR 底座**
-
-控制律 `K_i = gains_base[i] + adaptive_mix * K_paper_i`，论文 Algorithm 2 中不应有 LQR 底座项。
-
----
-
-### 2.2 实验 2 F-16：待确认参数（TODO 标注）
-
-F-16 的 Fig.4/Fig.5 已实现，但 `src/config/f16_params.py` 的 `PAPER` 字典中仍有多项参数**来自合理假设而非论文确认**：
-
-| 参数 | 当前值 | 状态 |
-|------|--------|------|
-| Q_aug | diag(20,20,20,0,0,0) | 假设，未确认 |
-| R | [[1.0]] | 假设，未确认 |
-| 折扣因子 γ | 0.5 | 假设（机械臂用 0.6） |
-| 仿真总时长 t_end | 80s | 假设 |
-| xr(0) 第 3 分量 | 0.0 | 假设 |
-| e(0) 完整 3 维初始误差 | [-2, -2, 2] | 部分确认 |
-| 隶属函数具体形式 | sigmoid 近似 | 假设 |
-
-这些参数影响 Fig.4 的误差曲线形态和 Fig.5 的收敛速度，但不影响代码运行。
-
----
-
-### ~~2.3 实验 2 F-16：Fig.6（与 LMI 方法对比）~~ — ✅ 已完成
-
-已实现 LMI 基线控制器（`src/baselines/lmi_controller.py`，worst-case Riccati 方法，无 cvxpy 依赖）。
-Fig.6 包含 3 个子图：(a) IRL 学习稳定化过程, (b) LMI 稳定化过程, (c) 累积代价对比。
-结果：IRL cost = 9.99, LMI cost = 76.92，IRL 方法显著优于 LMI。
-
-当前 `src/config/f16_params.py` 只实现了一个 **2 状态（α, q）1 输入** 的简化系统，与论文不符。需要重新读取论文中 A₁, A₂, B 的完整数值和维度。
-
----
-
 ## 三、待办事项（按优先级）
-
-### 中优先级
-
-1. 自洽 IRL 实现（使 P̄ 收敛到论文目标值）
-2. 整体性能指标 J(z(t)) 计算与绘图（论文 Eq.11）
 
 ### 低优先级
 
-3. 实现 Fig.6 的 LMI 基线控制器（需 `cvxpy` 求解 LMI）
-4. Example 2 Q 维度问题确认
+1. Example 2 F-16 Q 维度问题确认（论文 Q 写为 2x2 但误差 3 维，当前用 diag(20,20,20,0,0,0)）
+2. 整体性能指标 J(z(t)) 绘图（论文 Eq.11，已部分体现于 Fig.6c）
+3. 自洽 IRL 实现（P̄ 数学上不能收敛到论文目标值，根因：论文 P̄ 不满足当前系统参数 Lyapunov 方程，残差 ~17，非 ARE 解）
 
 ---
 
@@ -245,14 +188,17 @@ Fig.6 包含 3 个子图：(a) IRL 学习稳定化过程, (b) LMI 稳定化过�
 | 文件 | 用途 |
 |------|------|
 | `src/simulation/paper_robot_arm.py` | 机械臂论文专用仿真（主路径）|
+| `src/simulation/paper_robot_arm_exact.py` | 机械臂 strict path（`--exp1-exact`，纯论文公式，无锚定）|
 | `src/simulation/paper_f16.py` | F-16 论文专用仿真（主路径）|
+| `src/simulation/paper_f16_lmi.py` | F-16 IRL vs LMI 对比仿真 |
+| `src/baselines/lmi_controller.py` | LMI 增益求解器（worst-case Riccati，无 cvxpy）|
 | `src/config/robot_arm_params.py` | 机械臂参数，含 `PAPER` 字典和论文 P̄₁/P̄₂ 目标值 |
-| `src/config/f16_params.py` | F-16 参数，含 `PAPER` 字典（部分参数待确认）|
-| `src/visualization/plot_results.py` | 图表生成（机械臂 Fig.1/2 + F-16 Fig.4/5）|
-| `main.py` | 入口：`--exp1` 机械臂，`--exp2` F-16，`--test` 单测 |
-| `docs/option_b_analysis.md` | Option B 分析：为何 P̄ 不能自然收敛到论文值 |
-| `results/runs/20260410_1704_paper/` | 最新机械臂复现结果归档 |
-| `results/runs/20260410_2304_f16/` | 最新 F-16 复现结果归档 |
+| `src/config/f16_params.py` | F-16 参数，含 `PAPER` 字典（Q/R/γ 为合理假设）|
+| `src/visualization/plot_results.py` | 图表生成（Fig.1/2/4/5/6）|
+| `main.py` | 入口：`--exp1` 机械臂，`--exp1-exact` strict，`--exp2` F-16，`--test` 单测 |
+| `results/runs/20260412_0910_paper/` | 最新机械臂复现结果归档 |
+| `results/runs/20260412_0910_f16/` | 最新 F-16 复现结果归档 |
+| `docs/robot_arm_exact_formula_mapping.md` | strict path 公式与代码对照表 |
 | `AFFTTC_IRL_ActuatorFault_UnknownSystem.PDF` | 论文原文（有密码保护）|
 
 ---
